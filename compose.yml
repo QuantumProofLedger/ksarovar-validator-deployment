@@ -1,0 +1,132 @@
+# One Ksarovar validator node: execution client (el), beacon node (cl), validator client
+# (vc). Run it through ./ksv (start, stop, restart, status, logs, upgrade), which passes
+# versions.env and .env and selects the profiles:
+#   validator  the vc service, once a validator wallet exists (./ksv keys validator)
+#   bridge     the netns service: the node's own IP on an existing Docker network
+#              (KSR_NETWORK_MODE=bridge); in host mode (production) no extra service runs
+#
+# Raw Compose (same thing): ./ksv compose <args>, e.g. ./ksv compose ps
+#
+# Every process is the official node image's own (entrypoint roles el | cl | vc, which run
+# the core's scripts/net.sh command lines). This file only supplies files and settings.
+
+name: ksv-node${KSR_NODE:?set KSR_NODE in .env}
+
+x-node: &node
+  image: ksarovar-validator-kit:${KSR_NODE_VERSION:?set KSR_NODE_VERSION in .env}-${KSV_VERSION:?run through ./ksv}
+  pull_policy: never                       # built locally by ./ksv install from the official image
+  network_mode: ${KSV_COMPOSE_NETWORK_MODE:-host}
+  env_file: [./state/runtime.env]          # written by ./ksv configure
+  restart: unless-stopped
+  read_only: true
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  # Root only for the image's start-up steps (copy this node's secrets to a tmpfs, own the
+  # data folder), then it drops to uid 10001 without capabilities. KILL lets tini (PID 1)
+  # forward SIGTERM to that process, so `stop` shuts the clients down cleanly.
+  cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID, KILL]
+  tmpfs:
+    - /run/ksarovar:mode=0755,size=16m
+    - /tmp:mode=1777,size=256m
+    - /opt/ksarovar/.toolchain/home:mode=0755,uid=10001,gid=10001,size=16m
+  ulimits:
+    nofile: { soft: 65536, hard: 65536 }
+  logging:
+    driver: json-file
+    options: { max-size: "100m", max-file: "10" }
+
+services:
+  # bridge mode only: holds the node's network namespace and its IP on KSR_BRIDGE_NETWORK.
+  netns:
+    image: ksarovar-validator-kit:${KSR_NODE_VERSION}-${KSV_VERSION}
+    pull_policy: never
+    profiles: [bridge]
+    command: ["pause"]
+    restart: unless-stopped
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    cap_add: [SETUID, SETGID, KILL]
+    networks:
+      p2p:
+        ipv4_address: ${KSR_BRIDGE_IP:-}
+    ports:
+      - "127.0.0.1:${KSR_RPC_HOST_PORT:-18545}:8545"   # usable when KSR_RPC_ADDRESS=0.0.0.0
+    logging:
+      driver: json-file
+      options: { max-size: "1m", max-file: "2" }
+
+  el:
+    <<: *node
+    command: ["el"]
+    stop_grace_period: 5m                  # geth writes its state on shutdown
+    volumes:
+      - { type: bind, source: ./network/values.env, target: /config/values.env, read_only: true }
+      - { type: bind, source: ./network/generated, target: /config/generated, read_only: true }
+      - { type: bind, source: ./state/p2p.json, target: /config/p2p.json, read_only: true }
+      - { type: bind, source: ./state/validators, target: /config/validators, read_only: true }
+      - { type: bind, source: "${KSR_DATA_DIR:-./data}", target: /data }
+      - { type: bind, source: "${KSR_SECRETS_DIR:-./secrets}/p2p/node${KSR_NODE}", target: "/run/secrets-src/p2p/node${KSR_NODE}", read_only: true }
+      - { type: bind, source: "${KSR_SECRETS_DIR:-./secrets}/jwt/node${KSR_NODE}.hex", target: "/run/secrets-src/jwt/node${KSR_NODE}.hex", read_only: true }
+    healthcheck:
+      test: ["CMD", "/opt/ksarovar/deploy/docker/healthcheck.sh", "el"]
+      interval: 15s
+      timeout: 6s
+      retries: 4
+      start_period: 60s
+    deploy:
+      resources:
+        limits: { memory: "${KSR_EL_MEMORY:-6g}" }
+
+  cl:
+    <<: *node
+    command: ["cl"]
+    stop_grace_period: 3m
+    depends_on: { el: { condition: service_healthy } }
+    volumes:
+      - { type: bind, source: ./network/values.env, target: /config/values.env, read_only: true }
+      - { type: bind, source: ./network/generated, target: /config/generated, read_only: true }
+      - { type: bind, source: ./state/p2p.json, target: /config/p2p.json, read_only: true }
+      - { type: bind, source: ./state/validators, target: /config/validators, read_only: true }
+      - { type: bind, source: "${KSR_DATA_DIR:-./data}", target: /data }
+      - { type: bind, source: "${KSR_SECRETS_DIR:-./secrets}/p2p/node${KSR_NODE}", target: "/run/secrets-src/p2p/node${KSR_NODE}", read_only: true }
+      - { type: bind, source: "${KSR_SECRETS_DIR:-./secrets}/jwt/node${KSR_NODE}.hex", target: "/run/secrets-src/jwt/node${KSR_NODE}.hex", read_only: true }
+    healthcheck:
+      test: ["CMD", "/opt/ksarovar/deploy/docker/healthcheck.sh", "cl"]
+      interval: 15s
+      timeout: 6s
+      retries: 4
+      start_period: 90s
+    deploy:
+      resources:
+        limits: { memory: "${KSR_CL_MEMORY:-6g}" }
+
+  vc:
+    <<: *node
+    profiles: [validator]
+    command: ["vc"]
+    stop_grace_period: 1m
+    depends_on: { cl: { condition: service_healthy } }
+    volumes:
+      - { type: bind, source: ./network/values.env, target: /config/values.env, read_only: true }
+      - { type: bind, source: ./network/generated, target: /config/generated, read_only: true }
+      - { type: bind, source: ./state/p2p.json, target: /config/p2p.json, read_only: true }
+      - { type: bind, source: ./state/validators, target: /config/validators, read_only: true }
+      - { type: bind, source: "${KSR_DATA_DIR:-./data}", target: /data }
+      # The wallet and its password only. The mnemonic is never mounted.
+      - { type: bind, source: "${KSR_SECRETS_DIR:-./secrets}/validators/node${KSR_NODE}/assigned/prysm", target: "/run/secrets-src/validators/node${KSR_NODE}/assigned/prysm", read_only: true }
+      - { type: bind, source: "${KSR_SECRETS_DIR:-./secrets}/validators/node${KSR_NODE}/wallet-password.txt", target: "/run/secrets-src/validators/node${KSR_NODE}/wallet-password.txt", read_only: true }
+    healthcheck:
+      test: ["CMD", "/opt/ksarovar/deploy/docker/healthcheck.sh", "vc"]
+      interval: 20s
+      timeout: 6s
+      retries: 4
+      start_period: 60s
+    deploy:
+      resources:
+        limits: { memory: "${KSR_VC_MEMORY:-1g}" }
+
+networks:
+  p2p:
+    external: true
+    name: ${KSR_BRIDGE_NETWORK:-ksarovar-p2p}

@@ -1,0 +1,10 @@
+{
+  "_comment": "Optional extra peers (KSR_EXTRA_PEERS_FILE). Same format as the network's p2p.json: one entry per node, named nodeN, with the enode (?pqid= = its ML-DSA-44 identity) and the beacon node's QUIC multiaddr with its post-quantum peer ID. Entries whose name starts with _ are ignored. Get real entries from the coordinator or from the other operator's state/my-peer.json; never invent or copy identities you have not verified.",
+  "_example_node9": {
+    "enode": "enode://<128 hex: secp256k1 node ID>@198.51.100.9:30303?pqid=<64 hex: ML-DSA-44 node ID>",
+    "cl_peer_id": "<secp256k1 peer ID>",
+    "cl_multiaddr": "/ip4/198.51.100.9/tcp/13000/p2p/<secp256k1 peer ID>",
+    "cl_pq_peer_id": "<post-quantum peer ID>",
+    "cl_multiaddr_pq": "/ip4/198.51.100.9/udp/13100/quic-v1/p2p/<post-quantum peer ID>"
+  }
+}

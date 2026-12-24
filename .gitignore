@@ -1,0 +1,26 @@
+# Everything an operator creates locally stays out of version control.
+# Private keys, passwords, the validator mnemonic and the operator keystore:
+/secrets/
+# Chain data (execution, beacon, validator slashing-protection database):
+/data/
+# Imported network bundle and generated runtime configuration:
+/network/
+/state/
+# Backups (slashing-protection exports, encrypted secret archives):
+/backups/
+# Operator settings:
+/.env
+# Image tarballs and source releases downloaded by scripts/install.sh:
+/downloads/
+/.build/
+/shots/
+*.tar
+*.tar.gz
+*.tgz
+# Never commit any of these anywhere in the tree:
+**/mnemonic.txt
+**/wallet-password.txt
+**/*-SECRET-*
+**/el-nodekey*
+**/cl-p2p-key*
+**/*.hex

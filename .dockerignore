@@ -1,0 +1,3 @@
+# The Dockerfile copies nothing from the build context. Exclude everything so that
+# secrets/, data/ or .env can never be sent to the Docker daemon or end up in a layer.
+*

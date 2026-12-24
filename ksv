@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# ksv: deploy and run a Ksarovar validator node with Docker.
+#
+# Setup
+#   ./ksv install [--version V] [--source S]   host checks, official node image, kit image
+#   ./ksv configure                            import + verify the network, write settings
+#   ./ksv keys init | p2p | jwt | operator | validator COUNT | add SET COUNT | import SET | list | remove-mnemonic
+#   ./ksv register [--set SET] [--yes]         send the validator deposits (official deposit.sh)
+#
+# Operation
+#   ./ksv start [--no-validator]               start el -> cl -> vc (waits for health)
+#   ./ksv stop [vc|cl|el] [--down]             graceful stop (data kept)
+#   ./ksv restart [vc|cl|el]
+#   ./ksv status                               health, peers, sync, finality, validators
+#   ./ksv logs [el|cl|vc] [--tail N]
+#   ./ksv check                                read-only health and safety review
+#   ./ksv upgrade VERSION | --rollback         move to another official node release
+#   ./ksv backup [--secrets] | backup import-slashing FILE
+#   ./ksv resync [el|all]                      sync chain data again (slashing DB kept)
+#   ./ksv exit                                 voluntary exit (final)
+#   ./ksv compose ARGS...                      docker compose with this node's files
+#   ./ksv version
+#
+# Documentation: README.md and docs/. Set KSV_YES=1 to answer yes to confirmations.
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+cmd="${1:-help}"; shift || true
+case "$cmd" in
+  install|configure|keys|register|start|stop|restart|status|logs|check|upgrade|backup|resync|exit)
+    exec "$HERE/scripts/$cmd.sh" "$@" ;;
+  compose)
+    # shellcheck source=scripts/lib.sh
+    source "$HERE/scripts/lib.sh"; ksv_load; need_node; dc "$@" ;;
+  version)
+    # shellcheck source=scripts/lib.sh
+    source "$HERE/scripts/lib.sh"; ksv_load --no-env
+    echo "validator-deployment $KSV_VERSION (tested with Ksarovar node $KSV_TESTED_NODE_VERSION)"
+    [[ -f "$HERE/.env" ]] && echo "configured node release: $KSR_NODE_VERSION (image $KIT_IMAGE)" ;;
+  help|-h|--help) sed -n '2,/^[^#]/{/^#/p;}' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) echo "unknown command '$cmd' (./ksv help)" >&2; exit 1 ;;
+esac
