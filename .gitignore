@@ -13,7 +13,6 @@
 # Image tarballs and source releases downloaded by scripts/install.sh:
 /downloads/
 /.build/
-/shots/
 *.tar
 *.tar.gz
 *.tgz
@@ -24,3 +23,4 @@
 **/el-nodekey*
 **/cl-p2p-key*
 **/*.hex
+shots/
